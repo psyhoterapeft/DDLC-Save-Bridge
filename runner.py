@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from profile_io import backup, install, require, free_slots, data_dir
+import cloud
 from source import extract, index, match, write_job
 
 ROOT = Path(__file__).resolve().parent
@@ -19,19 +20,8 @@ APP = "1388880"
 
 def locations():
     home = Path.home()
+    bases = cloud.roots()
     if os.name == "nt":
-        import winreg
-
-        bases = [
-            Path(os.getenv("PROGRAMFILES(X86)", "C:/Program Files (x86)")) / "Steam"
-        ]
-        try:
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam"
-            ) as key:
-                bases.insert(0, Path(winreg.QueryValueEx(key, "SteamPath")[0]))
-        except OSError:
-            pass
         original = [Path(os.environ["APPDATA"]) / "RenPy" / SAVE_ID]
         profile = (
             Path(os.environ["LOCALAPPDATA"]).parent
@@ -40,11 +30,6 @@ def locations():
             / TITLE
         )
     else:
-        bases = [
-            home / ".steam/steam",
-            home / ".local/share/Steam",
-            home / ".var/app/com.valvesoftware.Steam/data/Steam",
-        ]
         original = [home / ".renpy" / SAVE_ID]
         profile = None
     libraries = list(bases)
@@ -173,6 +158,8 @@ def launch(folder, profile):
 
 def convert(source, game, profile, baseline, slot, guided, notify, confirm):
     job, query = extract(source)
+    if cloud.status(profile).startswith("Steam reports"):
+        raise ValueError(cloud.status(profile))
     if job["act"] != 0 and not guided:
         raise ValueError("Select guided replay and a matching Plus baseline.")
     require(slot in free_slots(profile), "Select an empty slot")
@@ -182,6 +169,7 @@ def convert(source, game, profile, baseline, slot, guided, notify, confirm):
     )
     require(1 <= slot < 54, "Choose a free manual slot")
     base = backup(profile, source)
+    job, query = extract(base / "original" / source.name)
     notify("Backup • " + str(base))
     scratch = data_dir() / "sessions"
     scratch.mkdir(mode=0o700, exist_ok=True)

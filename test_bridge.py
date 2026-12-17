@@ -10,7 +10,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from profile_io import catalogue, free_slots, install, merge, varint
+from profile_io import (
+    backup,
+    restore,
+    fingerprint,
+    catalogue,
+    free_slots,
+    install,
+    merge,
+    varint,
+)
 from source import Line, decode, match
 
 
@@ -72,6 +81,11 @@ class Tests(unittest.TestCase):
         (self.before / "save_launcher.sav").write_bytes(fake_catalogue(["save_0.sav"]))
         (self.before / "save_0.sav").write_bytes(b"original")
         shutil.copytree(self.before, self.live)
+        patcher = patch("profile_io.data_dir", return_value=root / "app")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with patch("profile_io.closed"):
+            self.before = backup(self.live) / "plus"
         self.stage.mkdir()
         (self.stage / "save_launcher.sav").write_bytes(fake_catalogue(["save_5.sav"]))
         (self.stage / "save_5.sav").write_bytes(gzip.compress(b"\x00\x01\x00\x00demo"))
@@ -102,6 +116,44 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install(self.live, self.stage, 5, self.before)
 
+    @patch("profile_io.closed")
+    def test_restore_and_undo(self, closed):
+        install(self.live, self.stage, 5, self.before)
+        imported = fingerprint(self.live)
+        undo = restore(self.live, self.before.parent, (imported, {"owner": ""}))
+        self.assertEqual(fingerprint(self.live), fingerprint(self.before))
+        restore(self.live, undo, (fingerprint(self.live), {"owner": ""}))
+        self.assertEqual(fingerprint(self.live), imported)
+
+    @patch("profile_io.closed")
+    def test_damaged_snapshot(self, closed):
+        (self.before / "save_0.sav").write_bytes(b"bad")
+        state = fingerprint(self.live)
+        with self.assertRaises(ValueError):
+            restore(self.live, self.before.parent, (state, {"owner": ""}))
+        self.assertEqual(fingerprint(self.live), state)
+
+    @patch("profile_io.closed")
+    def test_cloud_index_changed(self, closed):
+        with (
+            patch("cloud.stamp", return_value={"owner": "", "index": "changed"}),
+            self.assertRaises(ValueError),
+        ):
+            install(self.live, self.stage, 5, self.before)
+        self.assertIn(5, free_slots(self.live))
+
+    @patch("profile_io.closed")
+    def test_late_conflict_preserves_other_writer(self, closed):
+        def race():
+            if (self.live / "save_5.sav").exists():
+                (self.live / "save_5.sav").write_bytes(b"external")
+
+        closed.side_effect = race
+        with self.assertRaises(ValueError):
+            install(self.live, self.stage, 5, self.before)
+        self.assertEqual((self.live / "save_5.sav").read_bytes(), b"external")
+        self.assertFalse((self.live / "save_screenshot_5.png").exists())
+
     def test_gui(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from bridge import QApplication, Window
@@ -114,5 +166,6 @@ class Tests(unittest.TestCase):
             w.close()
             w.deleteLater()
             from PySide6.QtCore import QEvent
+
             app.sendPostedEvents(None, QEvent.DeferredDelete)
         app.processEvents()

@@ -77,3 +77,9 @@ No game files, scripts, dialogue tables or player saves are bundled. Never attac
 Run `python -m unittest -v` and `dotnet build engine -c Release`. CI uses synthetic fixtures. The in-game runner compiles separately against a local installation. A successful CI job does not establish in-game compatibility.
 
 Unofficial community project. MIT license for the original bridge code only.
+
+### Recovery and Cloud checks · 0.2.0
+
+Choose **Profile backups → Restore…** to review how many files would be restored or removed. Each managed snapshot is bound to the profile path and Steam account marker. The app verifies SHA-256 checksums, takes a fresh undo snapshot before restoring, and refuses a changed profile. Earlier snapshots without a manifest require the manual recovery procedure above.
+
+The Cloud indicator reads local Steam indexes only. It cannot see another computer's unsynced work. Close the game and let Steam finish syncing. Changes to the local index during a transfer abort installation. The app never edits Steam metadata. Transactions publish the catalogue last and attempt rollback on write errors. A power loss can still require manual recovery.

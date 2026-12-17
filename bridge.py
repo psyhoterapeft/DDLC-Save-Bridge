@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from profile_io import free_slots
+import cloud
+from profile_io import free_slots, snapshots, restore, fingerprint, verified
 from runner import convert, locations
 from source import extract
 
@@ -56,7 +57,7 @@ class Window(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.setWindowTitle("DDLC Save Bridge")
+        self.setWindowTitle("DDLC Save Bridge 0.2.0")
         self.resize(790, 600)
         self.setMinimumWidth(660)
         self.setStyleSheet("""
@@ -119,6 +120,17 @@ class Window(QWidget):
             "Guided replay from an earlier Plus save in the same chapter"
         )
         form.addRow(self.guided)
+        self.cloud = QLabel()
+        self.cloud.setWordWrap(True)
+        self.cloud.setObjectName("sub")
+        form.addRow(self.cloud)
+        self.history = QComboBox()
+        self.restore_button = QPushButton("Restore…")
+        self.restore_button.clicked.connect(self.restore_snapshot)
+        row = QHBoxLayout()
+        row.addWidget(self.history, 1)
+        row.addWidget(self.restore_button)
+        form.addRow("Profile backups", row)
         self.status = QLabel(
             "Close Plus and let Steam Cloud finish syncing. Use only your own trusted local saves."
         )
@@ -172,13 +184,56 @@ class Window(QWidget):
                 else "Choose an original manual dialogue save."
             )
 
+    def restore_snapshot(self):
+        try:
+            profile = Path(self.profile.text()).resolve()
+            base = Path(self.history.currentData())
+            info = verified(base, profile)
+            current = fingerprint(profile)
+            guard = (current, cloud.stamp(profile))
+            changed = sum(current.get(k) != v for k, v in info["files"].items())
+            removed = len(current.keys() - info["files"].keys())
+            if not (removed or changed):
+                self.status.setText("This profile already matches the backup.")
+                return
+            question = (
+                f"Restore the entire Plus profile from {self.history.currentText()}?\n"
+                f"{changed} files will be restored and {removed} newer files removed. "
+                "A verified backup of the current profile will be kept.\n"
+                "Close Plus and wait for Steam Cloud before restoring."
+            )
+            if (
+                QMessageBox.question(
+                    self,
+                    "Restore profile",
+                    question,
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+            undo = restore(profile, base, guard)
+            self.status.setText("Profile restored. Undo backup • " + str(undo))
+            self.refresh()
+        except Exception as exc:
+            self.status.setText(str(exc))
+
     def refresh(self):
+        self.history.clear()
+        self.cloud.clear()
+        self.restore_button.setEnabled(False)
         self.baseline.clear()
         self.slot.clear()
         if not self.profile.text():
             return
         d = Path(self.profile.text())
         try:
+            self.cloud.setText(cloud.status(d))
+            for base in snapshots(d):
+                stamp = datetime.strptime(base.name, "%Y%m%d-%H%M%S-%f")
+                self.history.addItem(stamp.strftime("%Y-%m-%d  %H:%M:%S"), str(base))
+            self.restore_button.setEnabled(self.history.count() > 0)
             occupied = sorted(
                 int(m[1])
                 for f in d.glob("save_*.sav")
