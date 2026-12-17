@@ -1,0 +1,75 @@
+# DDLC Save Bridge
+
+Experimental desktop tool for transferring dialogue saves from the original **Doki Doki Literature Club!** to the Steam edition of **DDLC Plus!**. Runs locally with your own installation. The app creates a new manual slot and asks for approval before changing your Plus profile.
+
+**Alpha.** A transfer can fail if the two editions disagree about a script label, translation, scene order or available choices. Coverage varies by scene. Keep your original saves.
+
+## Compatibility
+
+| Component | Support |
+| --- | --- |
+| Source | Ren’Py 6.99, manual dialogue save with its matching `persistent` |
+| Destination | Steam Windows build 10766092, Unity 2019.4.20f1. Two managed assembly hashes must match. |
+| Linux | Local testing with native Steam, CachyOS Proton and Russian dialogue |
+| Windows | Native launcher and profile discovery implemented. Full game testing pending. |
+| Routes | Automatic chapter entry during the initial playthrough. Guided replay from an earlier Plus save in the same chapter for other paths. |
+| Exclusions | Side stories, menu checkpoints, minigames, modded builds, changing the profile’s playthrough |
+
+The app transfers the slot name, mapped story choices, poem winners, appeal values and the reconstructed dialogue position. It keeps the destination’s global player name, persistent flags, achievements, collections and read-text database. Global story state can therefore differ from the original. It does not import Ren’Py rollback history or every selected poem word.
+
+## Run from source
+
+Use Python 3.12 and the .NET 10 **SDK**. Allow space for a temporary Plus installation and, on Linux, a copy of the Proton prefix. Initial package installation and NuGet restore require internet access. Start Plus through Steam once, make a dialogue save, and exit. Use the same language as the original.
+
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/psyhoterapeft/DDLC-Save-Bridge.git
+cd DDLC-Save-Bridge
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe bridge.py
+```
+
+### Linux with Steam and Proton
+
+```sh
+git clone https://github.com/psyhoterapeft/DDLC-Save-Bridge.git
+cd DDLC-Save-Bridge
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python bridge.py
+```
+
+Use a desktop session with working Vulkan and a Proton runtime that can launch its Wine binary outside Steam. Flatpak and custom containers may require manual path selection or may fail.
+
+## Transfer
+
+1. Close both games. Wait for Steam Cloud to finish. Avoid playing on another device during migration.
+2. Select a manual original save, the directory containing the Plus executable, and the Plus profile containing `save_launcher.sav`. If auto-detection fails, use Browse.
+3. Pick a Plus dialogue save as the baseline and an empty destination cell. Automatic mode works best with an early baseline from the same playthrough. For guided mode choose an earlier save on the same path in the same chapter.
+4. Click **Back up and prepare transfer**. In the temporary game, open DDLC from the in-game desktop and wait at the main menu. If the translations differ, compare the two lines in Bridge before approving. Repeat the original choices if the game stops at a choice.
+5. The runner checks the block, line offset and text ID, then saves and reloads the slot. Check the scene and quit the temporary game normally. Approve installation in Bridge only if the scene is correct.
+6. Start the regular game through Steam and verify the new cell. If Steam reports a conflict, compare the timestamps and keep your backup until you know which copy to use.
+
+A mismatch aborts the transfer. Try a nearby manual save, or use guided mode. Replay can display dialogue on the wrong path before a mismatch is detected.
+
+## Files and recovery
+
+Backups are stored under `%LOCALAPPDATA%\DDLC-Save-Bridge\backups` or `$XDG_DATA_HOME/DDLC-Save-Bridge/backups` (normally `~/.local/share/DDLC-Save-Bridge/backups`). Each timestamped folder contains the selected source and persistent plus a copy of the destination's `save_*` files.
+
+To undo a transfer, wait for synchronization and exit Steam. Move **all current** Plus `save_*` files outside the profile for safekeeping. Copy the backup's `plus/save_*` files into the profile. This restores the whole earlier snapshot, including its slot catalogue. Retain the newer snapshot if you have played since the transfer.
+
+## Implementation and privacy
+
+Python maps old pickle classes to local records and compares dialogue within a matching script label using the speaker and recent context. Only use trusted personal saves and an unmodified local game. The format readers and the game’s own deserializer are not a security sandbox.
+
+The C# preparation step instruments disposable copies of local managed assemblies using Mono.Cecil. Save I/O goes to a scratch profile, Steam callbacks are disabled in that process, and the game generates its own save and thumbnail. The installer checks the profile fingerprint, creates two new files exclusively and atomically replaces the launcher catalogue. It leaves Steam metadata alone. Scratch data under `sessions` may remain after a crash. Remove it only when the temporary game has exited.
+
+No game files, scripts, dialogue tables or player saves are bundled. Never attach these to public issues. Share only OS, game build, transfer mode, and a redacted error.
+
+## Development
+
+Run `python -m unittest -v` and `dotnet build engine -c Release`. CI uses synthetic fixtures. The in-game runner compiles separately against a local installation. A successful CI job does not establish in-game compatibility.
+
+Unofficial community project. MIT license for the original bridge code only.

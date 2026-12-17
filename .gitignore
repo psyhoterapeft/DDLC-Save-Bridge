@@ -1,0 +1,12 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/requirements.txt
+!/*.py
+!/engine/
+!/engine/*.cs
+!/engine/*.csproj
+!/.github/
+!/.github/workflows/
+!/.github/workflows/*.yml

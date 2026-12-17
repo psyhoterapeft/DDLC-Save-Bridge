@@ -1,0 +1,118 @@
+"""Public fixtures are synthetic and require neither game."""
+
+import gzip
+import json
+import os
+import pickle
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from profile_io import catalogue, free_slots, install, merge, varint
+from source import Line, decode, match
+
+
+def fake_catalogue(names):
+    raw = json.dumps(
+        {"Entries": [{"Path": s, "Visible": True} for s in names]},
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode()
+    return b"header" + varint(len(raw)) + raw + b"\x00tail"
+
+
+class Tests(unittest.TestCase):
+    def test_route_independence(self):
+        for name in ("natsuki", "sayori", "yuri", "monika"):
+            line = Line(name, 3, 101, "mc", "A green bicycle!")
+            self.assertEqual(
+                match([line], name, "mc", "A {i}green{/i} bicycle.", []), (line, True)
+            )
+
+    def test_duplicate(self):
+        lines = [Line("scene", i, i, "x", "hello") for i in range(2)]
+        with self.assertRaises(ValueError):
+            match(lines, "scene", "x", "hello", [])
+
+    def test_cross_speaker(self):
+        with self.assertRaises(ValueError):
+            match([Line("room", 1, 5, "n", "Test")], "room", "s", "Test", [])
+
+    def test_reject_pickle_globals(self):
+        with self.assertRaises(ValueError):
+            decode(pickle.dumps(os.system, protocol=2))
+
+    def test_pickle_data(self):
+        data = {"score": [3, 1, 1], "name": "Тест"}
+        self.assertEqual(decode(pickle.dumps(data, protocol=2)), data)
+
+    def test_catalogue(self):
+        old = fake_catalogue(["save_0.sav", "日" * 40])
+        stage = fake_catalogue(["save_5.sav"])
+        pre, _, post, entries = catalogue(merge(old, stage, 5))
+        self.assertEqual((pre, post), (b"header", b"\x00tail"))
+        self.assertEqual(entries[:-1], catalogue(old)[3])
+        self.assertEqual(entries[-1]["Path"], "save_5.sav")
+        for bad in (0, -1, 54):
+            with self.assertRaises(ValueError):
+                merge(old, stage, bad)
+        with self.assertRaises(ValueError):
+            merge(stage, stage, 5)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.live = root / "live"
+        self.before = root / "before"
+        self.stage = root / "stage"
+        self.before.mkdir()
+        (self.before / "save_launcher.sav").write_bytes(fake_catalogue(["save_0.sav"]))
+        (self.before / "save_0.sav").write_bytes(b"original")
+        shutil.copytree(self.before, self.live)
+        self.stage.mkdir()
+        (self.stage / "save_launcher.sav").write_bytes(fake_catalogue(["save_5.sav"]))
+        (self.stage / "save_5.sav").write_bytes(gzip.compress(b"\x00\x01\x00\x00demo"))
+        (self.stage / "save_screenshot_5.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    @patch("profile_io.closed")
+    def test_commit(self, closed):
+        install(self.live, self.stage, 5, self.before)
+        self.assertNotIn(5, free_slots(self.live))
+        self.assertEqual((self.live / "save_0.sav").read_bytes(), b"original")
+
+    @patch("profile_io.closed")
+    def test_interrupted_commit(self, closed):
+        with (
+            patch("profile_io.os.replace", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            install(self.live, self.stage, 5, self.before)
+        self.assertIn(5, free_slots(self.live))
+        self.assertEqual(
+            (self.live / "save_launcher.sav").read_bytes(),
+            (self.before / "save_launcher.sav").read_bytes(),
+        )
+
+    @patch("profile_io.closed")
+    def test_cloud_race(self, closed):
+        (self.live / "save_0.sav").write_bytes(b"new")
+        with self.assertRaises(ValueError):
+            install(self.live, self.stage, 5, self.before)
+
+    def test_gui(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from bridge import QApplication, Window
+
+        app = QApplication.instance() or QApplication([])
+        with patch("bridge.locations", return_value=([], None, self.live)):
+            w = Window()
+            self.assertEqual(w.slot.count(), 53)
+            self.assertEqual(w.baseline.count(), 1)
+            w.close()
+            w.deleteLater()
+            from PySide6.QtCore import QEvent
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
