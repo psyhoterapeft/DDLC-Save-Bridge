@@ -25,24 +25,66 @@ In a temporary copy under Proton, three Russian-language original checkpoints ma
 
 Use Python 3.12 and the .NET 10 **SDK**. Allow space for a temporary Plus installation and, on Linux, a copy of the Proton prefix. Initial package installation and NuGet restore require internet access. Start Plus through Steam once, make a dialogue save, and exit. Use the same language as the original.
 
-### Windows PowerShell
+### Quick start in any shell
 
-```powershell
+Run these commands **one line at a time**. If you already downloaded the ZIP, extract it, open a terminal in the folder containing `bridge.py` and skip the first two lines.
+
+```text
 git clone https://github.com/psyhoterapeft/DDLC-Save-Bridge.git
 cd DDLC-Save-Bridge
+```
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, the same command starts Bridge on Linux and Windows. It also works on subsequent launches. No environment activation is needed.
+
+```text
+uv run --python 3.12 --with-requirements requirements.txt bridge.py
+```
+
+| Terminal shell | Which command to use |
+| --- | --- |
+| Linux Bash, Fish, Zsh, sh, Dash, Ksh, Tcsh | The `uv` command above or the Bash launcher below |
+| Linux Nushell or PowerShell | The same `uv` command or the Bash launcher |
+| Windows PowerShell, PowerShell 7 or Command Prompt (cmd.exe) | The same `uv` command or the Windows setup below |
+| Windows Git Bash or Nushell | The same `uv` command with native Windows uv |
+
+For a native Windows Steam installation, run Bridge on Windows. The Linux instructions target Steam with Proton.
+
+### Linux launcher, including Fish
+
+From the repository folder, run this single command. It uses the repository’s `.venv` if present or falls back to `uv`. Bash must be installed.
+
+```text
+bash ./Start-DDLC-Save-Bridge.sh
+```
+
+From another directory, quote the full path, especially if it contains spaces. Replace the example path with yours.
+
+```text
+bash "/path/to/DDLC-Save-Bridge/Start-DDLC-Save-Bridge.sh"
+```
+
+**Fish reports “Unsupported use of '='”** when it tries to interpret Bash assignments. Press Ctrl+C to cancel unfinished input, then run the single `bash` command above. Do not paste the script contents or use `source`. Your default shell can stay unchanged.
+
+### Windows setup without uv
+
+Run in PowerShell or Command Prompt from the repository folder. The first two commands prepare the environment. Repeat only the last line to launch again.
+
+```text
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe bridge.py
 ```
 
-### Linux with Steam and Proton
+In Git Bash with the Windows Python launcher, use `py -3.12 -m venv .venv` and replace `.\.venv\Scripts\python.exe` with `./.venv/Scripts/python.exe` in both commands.
 
-```sh
-git clone https://github.com/psyhoterapeft/DDLC-Save-Bridge.git
-cd DDLC-Save-Bridge
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python bridge.py
+### Linux setup without uv
+
+Run from the repository folder. If your Python 3.12 executable is called `python3`, use that name in the first command. Repeat only the last line to launch again.
+
+```text
+python3.12 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python bridge.py
 ```
 
 The Qt interface requires EGL, OpenGL and libxkbcommon (on Ubuntu, install `libegl1 libgl1 libxkbcommon0 libdbus-1-3`). Use a desktop session with working Vulkan and a Proton runtime that can launch its Wine binary outside Steam. Flatpak and custom containers may require manual path selection or may fail.
