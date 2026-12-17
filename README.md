@@ -17,6 +17,10 @@ Experimental desktop tool for transferring dialogue saves from the original **Do
 
 The app transfers the slot name, mapped story choices, poem winners, appeal values and the reconstructed dialogue position. It keeps the destination’s global player name, persistent flags, achievements, collections and read-text database. Global story state can therefore differ from the original. It does not import Ren’Py rollback history or every selected poem word.
 
+### What has been tested
+
+In a temporary copy under Proton, three Russian-language original checkpoints matched in different chapters. Two matches required comparing translations. The runner also reached and reloaded test positions for the Natsuki, Sayori and Yuri branches using real or synthetic state. These checks cover individual checkpoints only. Full playthroughs and later chapters remain unverified. The Windows CI job checks Python, the GUI and the C# preparation project without launching a game.
+
 ## Run from source
 
 Use Python 3.12 and the .NET 10 **SDK**. Allow space for a temporary Plus installation and, on Linux, a copy of the Proton prefix. Initial package installation and NuGet restore require internet access. Start Plus through Steam once, make a dialogue save, and exit. Use the same language as the original.
@@ -41,7 +45,7 @@ python3 -m venv .venv
 .venv/bin/python bridge.py
 ```
 
-Use a desktop session with working Vulkan and a Proton runtime that can launch its Wine binary outside Steam. Flatpak and custom containers may require manual path selection or may fail.
+The Qt interface requires EGL, OpenGL and libxkbcommon (on Ubuntu, install `libegl1 libgl1 libxkbcommon0 libdbus-1-3`). Use a desktop session with working Vulkan and a Proton runtime that can launch its Wine binary outside Steam. Flatpak and custom containers may require manual path selection or may fail.
 
 ## Transfer
 
