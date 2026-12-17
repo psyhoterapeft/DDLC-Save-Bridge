@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QScrollArea,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
 
 import cloud
 from profile_io import free_slots, snapshots, restore, fingerprint, verified
-from runner import convert, locations
+from runner import convert, locations, find_archive
 from source import extract
 
 
@@ -57,8 +58,8 @@ class Window(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.setWindowTitle("DDLC Save Bridge 0.2.0")
-        self.resize(790, 600)
+        self.setWindowTitle("DDLC Save Bridge 0.3.0")
+        self.resize(820, 740)
         self.setMinimumWidth(660)
         self.setStyleSheet("""
             QWidget { background:#fff8fb; color:#372840; font-size:14px; }
@@ -80,14 +81,20 @@ class Window(QWidget):
         title = QLabel("DDLC Save Bridge")
         title.setObjectName("title")
         root.addWidget(title)
-        sub = QLabel("ORIGINAL   →   PLUS!     /     Experimental local transfer")
+        sub = QLabel(
+            "ORIGINAL   →   PLUS!     /     Experimental local transfer   ·   0.3.0"
+        )
         sub.setObjectName("sub")
         root.addWidget(sub)
         self.panel = QFrame()
         form = QFormLayout(self.panel)
         form.setContentsMargins(0, 8, 0, 4)
         form.setSpacing(11)
-        root.addWidget(self.panel)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(self.panel)
+        root.addWidget(scroll, 1)
         saves, game, profile = locations()
         self.source = QComboBox()
         self.source.setMinimumWidth(300)
@@ -120,6 +127,26 @@ class Window(QWidget):
             "Guided replay from an earlier Plus save in the same chapter"
         )
         form.addRow(self.guided)
+        self.archive = QLineEdit(str(find_archive(game) or ""))
+        self.archive.setPlaceholderText(
+            "Optional for dialogue, required for choices and read history"
+        )
+        row = QHBoxLayout()
+        row.addWidget(self.archive, 1)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self.browse_archive)
+        row.addWidget(browse)
+        form.addRow("Original scripts.rpa", row)
+        self.flags = QCheckBox("Earlier scene and tutorial flags")
+        self.read = QCheckBox("Matched read history")
+        for field in (self.flags, self.read):
+            field.setToolTip(
+                "Optional. Applies across all slots, including progress made after this save."
+            )
+        row = QHBoxLayout()
+        row.addWidget(self.flags)
+        row.addWidget(self.read)
+        form.addRow("Merge profile data", row)
         self.cloud = QLabel()
         self.cloud.setWordWrap(True)
         self.cloud.setObjectName("sub")
@@ -170,13 +197,24 @@ class Window(QWidget):
                 field.setText(name)
                 self.refresh()
 
+    def browse_archive(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select original script archive", "", "Ren’Py (scripts.rpa)"
+        )
+        if path:
+            self.archive.setText(path)
+
     def inspect(self):
         try:
             src = Path(self.source.currentData())
             self.source.setToolTip(str(src))
             job, q = extract(src)
             player = next(p["value"] for p in job["values"] if p["key"] == "player")
-            self.preview.setText(player + "    ·    " + q[2][:135])
+            self.preview.setText(
+                player
+                + "    ·    "
+                + ("Choice checkpoint" if job["choice"] else q[2][:135])
+            )
         except Exception as e:
             self.preview.setText(
                 str(e)
@@ -269,6 +307,9 @@ class Window(QWidget):
             self.baseline.currentData(),
             self.slot.currentData(),
             self.guided.isChecked(),
+            Path(self.archive.text()).resolve() if self.archive.text() else None,
+            self.flags.isChecked(),
+            self.read.isChecked(),
         )
         self.worker = Worker(args)
         self.worker.progress.connect(self.status.setText)

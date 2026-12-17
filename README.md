@@ -1,6 +1,6 @@
 # DDLC Save Bridge
 
-Experimental desktop tool for transferring dialogue saves from the original **Doki Doki Literature Club!** to the Steam edition of **DDLC Plus!**. Runs locally with your own installation. The app creates a new manual slot and asks for approval before changing your Plus profile.
+Experimental desktop tool for transferring dialogue saves and supported choice checkpoints from the original **Doki Doki Literature Club!** to the Steam edition of **DDLC Plus!**. Runs locally with your own installation. The app creates a new manual slot and asks for approval before changing your Plus profile.
 
 **Alpha.** A transfer can fail if the two editions disagree about a script label, translation, scene order or available choices. Coverage varies by scene. Keep your original saves.
 
@@ -8,18 +8,18 @@ Experimental desktop tool for transferring dialogue saves from the original **Do
 
 | Component | Support |
 | --- | --- |
-| Source | Ren’Py 6.99, manual dialogue save with its matching `persistent` |
+| Source | Ren’Py 6.99, dialogue save or supported choice autosave with its matching `persistent` |
 | Destination | Steam Windows build 10766092, Unity 2019.4.20f1. Two managed assembly hashes must match. |
 | Linux | Local testing with native Steam, CachyOS Proton and Russian dialogue |
 | Windows | Native launcher and profile discovery implemented. Full game testing pending. |
 | Routes | Automatic chapter entry during the initial playthrough. Guided replay from an earlier Plus save in the same chapter for other paths. |
-| Exclusions | Side stories, menu checkpoints, minigames, modded builds, changing the profile’s playthrough |
+| Exclusions | Side stories, ambiguous menus, minigames, modded builds, changing the profile’s playthrough |
 
-The app transfers the slot name, mapped story choices, poem winners, appeal values and the reconstructed dialogue position. It keeps the destination’s global player name, persistent flags, achievements, collections and read-text database. Global story state can therefore differ from the original. It does not import Ren’Py rollback history or every selected poem word.
+The app transfers the slot name, mapped story choices, poem winners, appeal values and the reconstructed dialogue position. It keeps the destination’s global player name. By default it leaves shared flags and read history alone. It does not import achievements or collections. Global story state can therefore differ from the original. It does not import Ren’Py rollback history or every selected poem word.
 
 ### What has been tested
 
-In a temporary copy under Proton, three Russian-language original checkpoints matched in different chapters. Two matches required comparing translations. The runner also reached and reloaded test positions for the Natsuki, Sayori and Yuri branches using real or synthetic state. These checks cover individual checkpoints only. Full playthroughs and later chapters remain unverified. The Windows CI job checks Python, the GUI and the C# preparation project without launching a game.
+In a temporary copy under Proton, three Russian-language original checkpoints matched in different chapters. Two matches required comparing translations. The runner also reached and reloaded test positions for the Natsuki, Sayori and Yuri branches using real or synthetic state. These checks cover individual checkpoints only. A choice autosave also reopened with its menu visible and no answer selected. Full playthroughs and later chapters remain unverified. The Windows CI job checks Python, the GUI and the C# preparation project without launching a game.
 
 ## Run from source
 
@@ -50,13 +50,24 @@ The Qt interface requires EGL, OpenGL and libxkbcommon (on Ubuntu, install `libe
 ## Transfer
 
 1. Close both games. Wait for Steam Cloud to finish. Avoid playing on another device during migration.
-2. Select a manual original save, the directory containing the Plus executable, and the Plus profile containing `save_launcher.sav`. If auto-detection fails, use Browse.
+2. Select an original save, the directory containing the Plus executable, and the Plus profile containing `save_launcher.sav`. If auto-detection fails, use Browse.
 3. Pick a Plus dialogue save as the baseline and an empty destination cell. Automatic mode works best with an early baseline from the same playthrough. For guided mode choose an earlier save on the same path in the same chapter.
 4. Click **Back up and prepare transfer**. In the temporary game, open DDLC from the in-game desktop and wait at the main menu. If the translations differ, compare the two lines in Bridge before approving. Repeat the original choices if the game stops at a choice.
-5. The runner checks the block, line offset and text ID, then saves and reloads the slot. Check the scene and quit the temporary game normally. Approve installation in Bridge only if the scene is correct.
+5. The runner checks the block, line offset and text ID or unselected menu, then saves and reloads the slot. Leave the target menu unanswered and do not overwrite the new slot during preview. Check the scene and quit the temporary game normally. Approve installation in Bridge only if the scene is correct.
 6. Start the regular game through Steam and verify the new cell. If Steam reports a conflict, compare the timestamps and keep your backup until you know which copy to use.
 
 A mismatch aborts the transfer. Try a nearby manual save, or use guided mode. Replay can display dialogue on the wrong path before a mismatch is detected.
+
+### Choice saves and optional profile data · 0.3.0
+
+Select the original game’s local `game/scripts.rpa` for choice saves, read history or additional translation matching. It is optional for ordinary dialogue. The bridge checks the menu’s original script node, preceding dialogue, block and number of options. A unique structural match can still be wrong. Check the visible options before installing.
+
+**Merge profile data** starts with both boxes off. Leave them off to limit installation to the new slot, screenshot and catalogue. These settings affect **every slot** and can include progress made after the selected save.
+
+- **Matched read history** adds a subset of previously read lines to skip history. Matching uses unique text and speaker pairs within a block or aligned speaker sequences with no conflicting text anchors. Translation differences can cause missed or incorrect matches.
+- **Earlier scene and tutorial flags** merges the first nine scene markers and two tutorial flags on compatible initial profiles. It never advances the playthrough counter. Shared flags can affect later game behavior.
+
+The preview process exports these changes before replay. If either option is enabled, review the installation summary carefully. Restore the entire backup to undo shared changes.
 
 ## Files and recovery
 

@@ -15,7 +15,7 @@ public static class BridgeRunner
         public int baseline, slot, act, chapter, line, id;
         public string block;
         public Pair[] values;
-        public bool guided;
+        public bool guided, choice;
     }
     static Job job;
     static string phase = "menu";
@@ -40,11 +40,16 @@ public static class BridgeRunner
         Set("failed " + reason);
     }
     // Only the local process sees localized lines. No script data is bundled.
+    static Dictionary<string,int> readKeys = new Dictionary<string,int>();
     static void Index() {
         using (var file = File.CreateText(FileAt("index.tmp"))) {
             foreach (RenpyBlock b in main.Blocks.GetValues()) {
                 for (int i=0; i<b.Contents.Count; i++) {
                     var item = b.Contents[i];
+                    if (item is RenpyMenuInput options) {
+                        file.WriteLine(String.Join("\t",b.Label,i,options.entries.Count,"@menu",""));
+                        continue;
+                    }
                     var type = item.GetType();
                     if (type.Name!="RenpyDialogueLine") continue;
                     int id = (int)type.GetProperty("TextID").GetValue(item);
@@ -54,6 +59,7 @@ public static class BridgeRunner
                     try { text = main.RenpyScript.GetText("",parent,id,false); }
                     catch { continue; }
                     if (String.IsNullOrEmpty(text)) continue;
+                    readKeys[b.Label+"\t"+i]=unchecked(parent.GetHashCode()*id);
                     file.WriteLine(String.Join("\t", b.Label, i, id, tag,
                         Convert.ToBase64String(Encoding.UTF8.GetBytes(text))));
                 }
@@ -61,6 +67,32 @@ public static class BridgeRunner
         }
         File.Move(FileAt("index.tmp"),FileAt("index"));
         Set("indexed");
+    }
+    // Build optional exports from the original profile before any accelerated replay.
+    // The launcher and unlock system are never exported from this process.
+    static void Extras() {
+        if (File.Exists(FileAt("read.tsv"))) {
+            var field=typeof(RenpyWindowManager).GetField("m_EncounteredDialog",
+                BindingFlags.NonPublic|BindingFlags.Instance);
+            var seen=(RenpyWindowManager.RenpyEncounteredDialog)field.GetValue(main.windowManager);
+            var ids=new HashSet<int>(seen.AllEncountered);
+            foreach(var key in File.ReadAllLines(FileAt("read.tsv"))) ids.Add(readKeys[key]);
+            if (ids.Count>4) {
+                using(var fs=File.Create(FileAt("read.sav")))
+                    Renpy.FileSystem.BuildBinaryFormatter().Serialize(fs,ids.ToList());
+            }
+        }
+        if (!File.Exists(FileAt("flags"))) return;
+        string flags=File.ReadAllText(FileAt("flags"));
+        float[] clear=(float[])ctx.GetVariableObjectAs<float[]>("persistent.clear").Clone();
+        if (flags.Length!=clear.Length+2 || job.act!=0)
+            throw new InvalidDataException("Profile flags are incompatible");
+        for (int i=0;i<clear.Length;i++) if (flags[i]=='1') clear[i]=1;
+        ctx.SetVariableObject("persistent.clear",clear);
+        if (flags[clear.Length]=='1') ctx.SetVariableFloat("persistent.first_poem",1);
+        if (flags[clear.Length+1]=='1') ctx.SetVariableFloat("persistent.first_load",1);
+        using(var fs=File.Create(FileAt("flags.sav")))
+            main.SavePersistent(fs,Renpy.FileSystem.BuildBinaryFormatter());
     }
     static void Apply() {
         foreach (var p in job.values) {
@@ -82,7 +114,12 @@ public static class BridgeRunner
     static float Float(string s) => float.Parse(s,System.Globalization.CultureInfo.InvariantCulture);
     static bool AtTarget() {
         var top = ctx.callstack.callstack.Peek();
-        return top.blockName==job.block && top.SerializeLine==job.line && Renpy.CurrentWhatTextID==job.id;
+        if (top.blockName!=job.block || top.SerializeLine!=job.line) return false;
+        if (job.choice)
+            return top.GetBlock().Contents[job.line] is RenpyMenuInput menu &&
+                menu.entries.Count==job.id && main.choiceMenu.gameObject.activeInHierarchy &&
+                main.choiceMenu.Selected==null;
+        return Renpy.CurrentWhatTextID==job.id;
     }
     static bool Advance() {
         if (phase=="complete" || phase.StartsWith("failed")) return false;
@@ -137,6 +174,7 @@ public static class BridgeRunner
             if (ctx.GetVariableFloat("persistent.playthrough")!=job.act ||
                 !(await Renpy.Saves.Exists(job.baseline)) || await Renpy.Saves.Exists(job.slot))
                 throw new InvalidDataException("Check baseline and playthrough");
+            Extras();
             ctx.SetVariableFloat("persistent.first_load",1);
             await RenpyScreenManager.Instance.GetScreen<RenpySaveLoadScreen>(RenpyScreenID.LoadScreen).Load(job.baseline);
             Set("loaded");
@@ -173,7 +211,7 @@ public static class BridgeRunner
                     var v=rows[0].Split('\t');
                     job=new Job {baseline=int.Parse(v[0]),slot=int.Parse(v[1]),act=int.Parse(v[2]),
                         chapter=int.Parse(v[3]),line=int.Parse(v[4]),id=int.Parse(v[5]),block=v[6],
-                        guided=v[7]=="1",values=rows.Skip(1).Select(row=>{
+                        guided=v[7]=="1",choice=v[8]=="1",values=rows.Skip(1).Select(row=>{
                             var pair=row.Split('\t');
                             return new Pair {key=pair[0],value=Encoding.UTF8.GetString(Convert.FromBase64String(pair[1]))};
                         }).ToArray()};
@@ -195,7 +233,13 @@ public static class BridgeRunner
                 } else if(age>20) Fail("Reload position mismatch");
                 break;
             case "settling": if(age>1.3f) Save(); break;
-            case "replaying": if(age>300) Fail("replay timeout"); break;
+            case "replaying":
+                if(job.choice && AtTarget()) {
+                    Time.timeScale=1;
+                    wait.SetValue(main,original);
+                    Set("settling");
+                } else if(age>300) Fail("replay timeout");
+                break;
             }
         } catch(Exception e) { Fail(e.ToString()); }
     }

@@ -22,6 +22,8 @@ class Record:
         pass
 
     def __setstate__(self, data):
+        if isinstance(data, tuple) and len(data) == 2 and data[0] is None:
+            data = data[1]
         if isinstance(data, dict):
             self.__dict__.update(data)
 
@@ -55,13 +57,15 @@ class Reader(pickle.Unpickler):
         }.get(name, Record)
 
 
-def decode(data):
+def decode(data, binary=False):
     if len(data) > LIMIT:
         raise ValueError("Oversized save")
     for op, _, _ in pickletools.genops(data):
         if op.proto > 2 or op.name.startswith("EXT") or "PERSID" in op.name:
             raise ValueError("Unsupported pickle format")
-    return Reader(io.BytesIO(data), encoding="utf8", errors="replace").load()
+    return Reader(
+        io.BytesIO(data), encoding="bytes" if binary else "utf8", errors="replace"
+    ).load()
 
 
 def normalize(text):
@@ -125,6 +129,14 @@ def match(lines, label, speaker, text, history):
     return candidates[0][1:]
 
 
+def label_of(identifier):
+    if isinstance(identifier, str):
+        m = re.fullmatch(r"(\w+)_[0-9a-f]{8}(?:_\d+)?", identifier)
+        if m:
+            return m[1]
+    return None
+
+
 def extract(path):
     with zipfile.ZipFile(path) as archive:
         if archive.getinfo("log").file_size > LIMIT:
@@ -136,12 +148,24 @@ def extract(path):
     profile = decode(
         zlib.decompressobj().decompress(persistent.read_bytes(), LIMIT + 1)
     )
-    label = getattr(rollback.current.context, "translate_identifier", None)
-    if not label or not re.fullmatch(r"\w+_[0-9a-f]{8}(?:_\d+)?", label):
-        raise ValueError(
-            "Use a manual save on a line of dialogue, outside menus and minigames."
+    current = rollback.current.context
+    identifier = getattr(current, "translate_identifier", None)
+    choice = None
+    if not identifier:
+        choice = getattr(current, "current", None)
+        identifier = next(
+            (
+                x.context.translate_identifier
+                for x in reversed(rollback.log[-5:])
+                if getattr(x.context, "translate_identifier", None)
+            ),
+            None,
         )
-    label = re.sub(r"_[0-9a-f]{8}(?:_\d+)?$", "", label)
+        if not isinstance(choice, tuple) or not identifier:
+            raise ValueError("No matching dialogue or choice checkpoint")
+    label = label_of(identifier)
+    if not label:
+        raise ValueError("Unrecognized checkpoint label")
     s = {
         k[6:]: v
         for k, v in store.items()
@@ -218,6 +242,14 @@ def extract(path):
         act=act,
         values=[dict(key=k, value=v) for k, v in values.items()],
     )
+    job.update(
+        identifier=identifier,
+        choice=choice,
+        seen=set(getattr(profile, "_seen_translates", ())),
+        clear=[int(bool(x)) for x in (getattr(profile, "clear", None) or [])],
+        first_load=bool(getattr(profile, "first_load", False)),
+        first_poem=bool(getattr(profile, "first_poem", False)),
+    )
     query = (
         label,
         s.get("_last_say_who") or "",
@@ -241,6 +273,7 @@ def write_job(folder, job, line, baseline, slot, guided):
                     line.id,
                     line.block,
                     int(guided),
+                    int(bool(job.get("choice"))),
                 ),
             )
         )

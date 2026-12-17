@@ -169,3 +169,91 @@ class Tests(unittest.TestCase):
 
             app.sendPostedEvents(None, QEvent.DeferredDelete)
         app.processEvents()
+
+    def test_choice_checkpoint(self):
+        from scripts import Script, Speech, resolve
+
+        key = ("fixture", 1, 12)
+        job = dict(choice=key, identifier="scene_deadbeef")
+        src = Script({"scene": [Speech(job["identifier"], "a", "Anchor")]}, {key: 2})
+        anchor = Line("scene", 0, 10, "a", "Anchor")
+        caption = Line("scene", 1, 11, "", "Prompt")
+        menu = Line("scene", 2, 2, "@menu", "")
+        query = ("scene", "a", "Anchor", [])
+        self.assertEqual(
+            resolve([anchor, caption, menu], job, query, src)[:2], (menu, True)
+        )
+        for lines in (
+            [menu],
+            [anchor, Line("scene", 2, 3, "@menu", "")],
+            [anchor, menu, anchor, menu],
+        ):
+            with self.assertRaises(ValueError):
+                resolve(lines, job, query, src)
+        with self.assertRaises(ValueError):
+            resolve([anchor, menu], job, query)
+
+    def test_translated_block(self):
+        from scripts import Script, Speech, resolve
+
+        src = Script(
+            {"scene": [Speech(str(i), tag, "Alpha") for i, tag in enumerate("abcab")]},
+            {},
+        )
+        dest = [Line("scene", i, i, tag, "Beta") for i, tag in enumerate("abcab")]
+        args = (dict(choice=None, identifier="3"), ("scene", "a", "Alpha", []), src)
+        self.assertEqual(resolve(dest, *args)[:2], (dest[3], False))
+        with self.assertRaises(ValueError):
+            resolve(dest[:-1], *args)
+
+    def test_history_is_opt_in(self):
+        from scripts import extras
+
+        links = {i: Line("room", i, i, "a", "") for i in range(7)}
+        job = dict(
+            seen=set(range(5)), clear=[1] * 10, first_poem=True, first_load=False, act=0
+        )
+        extras(self.stage, job, links, False, False)
+        self.assertFalse((self.stage / "flags").exists())
+        self.assertFalse((self.stage / "read.tsv").exists())
+        extras(self.stage, job, links, True, True)
+        self.assertEqual((self.stage / "flags").read_text(), "111111111010")
+        self.assertEqual(
+            (self.stage / "read.tsv").read_text().splitlines(),
+            [f"room\t{i}" for i in range(5)],
+        )
+        with self.assertRaises(ValueError):
+            extras(self.stage, dict(job, act=1), links, True, False)
+        with self.assertRaises(ValueError):
+            extras(self.stage, job, {}, False, True)
+
+    @patch("profile_io.closed")
+    def test_optional_exports(self, closed):
+        blob = b"\x00\x01\x00\x00test"
+        for changes in ({"save_0.sav": blob}, {"save_text.sav": b"bad"}):
+            with self.assertRaises(ValueError):
+                install(self.live, self.stage, 5, self.before, changes)
+            self.assertEqual(fingerprint(self.live), fingerprint(self.before))
+        install(self.live, self.stage, 5, self.before, {"save_text.sav": blob})
+        self.assertEqual((self.live / "save_text.sav").read_bytes(), blob)
+        self.assertFalse((self.live / "save_persistent.sav").exists())
+
+    def test_local_archive(self):
+        import struct
+        import zlib
+        from scripts import blocks
+
+        payload = zlib.compress(pickle.dumps(({}, ["fixture"]), protocol=2))
+        script = b"RENPY RPC2" + struct.pack("<III", 2, 22, len(payload)) + payload
+        header = f"RPA-3.0 {34 + len(script):016x} 00000000\n".encode()
+        # Protocol 2 Python 2 byte strings, one entry and one span.
+        records = (
+            b"\x80\x02}U\x0bscript.rpyc]K"
+            + bytes([len(header)])
+            + b"K"
+            + bytes([len(script)])
+            + b"U\x00\x87as."
+        )
+        path = self.stage / "test.rpa"
+        path.write_bytes(header + script + zlib.compress(records))
+        self.assertEqual(list(blocks(path)), [["fixture"]])

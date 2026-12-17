@@ -246,7 +246,7 @@ def restore(folder, base, expected):
     return undo
 
 
-def install(folder, staged, slot, before):
+def install(folder, staged, slot, before, additions=None):
     closed()
     snapshot = fingerprint(before)
     require(
@@ -275,4 +275,13 @@ def install(folder, staged, slot, before):
         png: (staged / png).read_bytes(),
         launcher: merged,
     }
+    for key, blob in (additions or {}).items():
+        require(
+            key in ("save_persistent.sav", "save_text.sav"), "Unexpected profile export"
+        )
+        require(
+            blob.startswith(b"\x00\x01\x00\x00") and len(blob) < 16 * 1024 * 1024,
+            "Invalid profile export",
+        )
+        changes[key] = blob
     commit(folder, before, changes, guard["cloud"])
